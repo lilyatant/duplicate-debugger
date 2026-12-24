@@ -8,18 +8,22 @@ Finding duplicates in a table is easy. Finding **which column creates them** usu
 
 ## Example
 
-Member 101 appears twice in `members`:
+The table `visitors` should have one row per visitor, but `blabla555` appears twice:
 
-| member_id | status | city | updated_at |
-|---|---|---|---|
-| 101 | active | Paris | 2026-01-01 |
-| 101 | cancelled | Paris | 2026-01-15 |
+| visitor_id | first_borrowed_book_title | first_borrowed_book_at |
+|---|---|---|
+| blabla555 | Fun with SQL | 2026-10-01 |
+| blabla555 | Fun with SQL | 2026-10-10 |
 
 The result tells you why:
 
-| value | nb_rows | caused_by | differences |
+| id_value | nb_rows | caused_by | differences |
 |---|---|---|---|
-| 101 | 2 | status, updated_at | status: active \| cancelled<br>updated_at: 2026-01-01 \| 2026-01-15 |
+| blabla555 | 2 | first_borrowed_book_at | first_borrowed_book_at: "2026-10-01" \| "2026-10-10" |
+
+The title is the same on both rows, so only the date creates the duplicate. A visitor can only have one *first* borrowed book, so the query behind the table probably doesn't keep only the earliest date.
+
+*This is the BigQuery output. The dbt macro returns the same information, with the ID in a column called `value`, the name of the check in `control`, column names in capitals and no quotes around the values.*
 
 ## How it works
 
@@ -47,7 +51,7 @@ The Snowflake and BigQuery versions are independent: pick the one you need.
 2. Call it in a model:
 
 ```sql
-{{ duplicate_causes(ref('members'), 'member_email', 'Duplicate member_email in members') }}
+{{ duplicate_causes(ref('visitors'), 'visitor_id', 'Duplicate visitor_id in visitors') }}
 ```
 
 | Argument | Meaning |
@@ -55,28 +59,26 @@ The Snowflake and BigQuery versions are independent: pick the one you need.
 | `relation` | The table to check |
 | `key` | The column that should be unique, or an expression such as `concat(member_id, '-', book_id)` |
 | `control` | The name of the check, shown in the sheet and in Slack |
-| `filter` | Optional condition, such as `'member_email is not null'` |
+| `filter` | Optional condition, such as `'visitor_id is not null'` |
 
 Use `union all` to run several checks in one model. The macro uses Snowflake functions, so it doesn't work on other warehouses. The `{% ... %}` syntax only works in dbt, not in a Snowflake worksheet.
 
 ## BigQuery
 
 1. Replace `my_project.my_dataset` in the first line of the procedure and run the file once.
-2. Call it:
+2. Call it with the table and the column that should be unique:
 
 ```sql
--- One line for the whole table, with a ready-to-post message
-call `my_project.my_dataset.find_duplicate_causes`('my_project.my_dataset.members', 'member_id', 'summary');
-
--- One line per duplicated ID
-call `my_project.my_dataset.find_duplicate_causes`('my_project.my_dataset.members', 'member_id', 'detail');
+call `my_project.my_dataset.find_duplicate_causes`('my_project.my_dataset.visitors', 'visitor_id');
 ```
 
-The procedure accepts one ID column and must be in the same region as the table.
+It returns one line per duplicated ID, with the columns `id_value`, `nb_rows`, `caused_by` and `differences`. Text and date values appear in quotes, and empty values appear as `null`.
+
+Include the dataset in the table name. The procedure accepts one ID column and must be in the same region as the table.
 
 ## Slack message
 
-The script reads a Google Sheet with two tabs:
+The dbt model returns one line per duplicated key. The script counts those lines and writes the message. It reads a Google Sheet with two tabs:
 
 | Tab | Content |
 |---|---|
@@ -93,10 +95,10 @@ Never put the webhook URL in the code: anyone who has it can post in your channe
 
 ## Good to know
 
-- **A column that differs is a clue, not always the root cause.** `updated_at` often appears simply because it changes with every update.
+- **A column that differs is a clue, not always the root cause.** A column such as `updated_at` often appears simply because it changes with every update.
 - **Personal data:**
   - The dbt macro replaces the values of columns whose name contains `PII`, `EMAIL`, `NAME`, `PHONE`, `ADDRESS` or `IBAN` with `[hidden]`. Adapt this list to your own column names.
   - The duplicated key itself is always shown, even when it is an email.
-  - The BigQuery `detail` mode hides nothing.
+  - The BigQuery procedure hides nothing: it shows the real values.
   - The Slack message contains only counts and column names.
 - **Cost:** every column of the table is read, so try it on a small table first.

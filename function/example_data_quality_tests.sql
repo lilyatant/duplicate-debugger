@@ -1,5 +1,5 @@
 -- Example model: one block per check. Replace the tables and columns with your own.
-{{ duplicate_causes(ref('visitors'), 'visitor_id', 'Duplicate visitor_id in Visitors', 'visitor_id is not null') }}
+{{ duplicate_causes(ref('visitors'), 'visitor_id', 'Duplicate visitor_id in visitors', 'visitor_id is not null') }}
 union all
 {{ duplicate_causes(ref('members'), 'member_email', 'Duplicate member_email in members') }}
 union all
